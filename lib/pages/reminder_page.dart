@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../widgets/food_diary_widgets.dart';
@@ -67,8 +69,9 @@ class _ReminderPageState extends State<ReminderPage> {
   };
 
   final ScrollController _filterController = ScrollController();
+  Timer? _clockTimer;
   String _selectedFilter = 'All';
-  int _nextId = 6;
+  int _nextId = 9;
 
   late final List<ReminderItem> _reminders = [
     ReminderItem(
@@ -87,7 +90,6 @@ class _ReminderPageState extends State<ReminderPage> {
       hour: 12,
       minute: 30,
       repeatDays: {1, 2, 3, 4, 5, 6, 7},
-      done: true,
     ),
     ReminderItem(
       id: 'r3',
@@ -96,7 +98,6 @@ class _ReminderPageState extends State<ReminderPage> {
       hour: 14,
       minute: 0,
       repeatDays: {1, 2, 3, 4, 5, 6, 7},
-      done: true,
     ),
     ReminderItem(
       id: 'r4',
@@ -109,8 +110,32 @@ class _ReminderPageState extends State<ReminderPage> {
     ReminderItem(
       id: 'r5',
       category: 'Meals',
+      name: 'Afternoon Snack',
+      hour: 16,
+      minute: 0,
+      repeatDays: {1, 2, 3, 4, 5, 6, 7},
+    ),
+    ReminderItem(
+      id: 'r6',
+      category: 'Meals',
       name: 'Dinner',
       hour: 19,
+      minute: 0,
+      repeatDays: {1, 2, 3, 4, 5, 6, 7},
+    ),
+    ReminderItem(
+      id: 'r7',
+      category: 'Meals',
+      name: 'Evening Snack',
+      hour: 21,
+      minute: 0,
+      repeatDays: {1, 2, 3, 4, 5, 6, 7},
+    ),
+    ReminderItem(
+      id: 'r8',
+      category: 'Sleep',
+      name: 'Wind Down',
+      hour: 22,
       minute: 0,
       repeatDays: {1, 2, 3, 4, 5, 6, 7},
     ),
@@ -119,6 +144,9 @@ class _ReminderPageState extends State<ReminderPage> {
   @override
   void initState() {
     super.initState();
+    _clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_filterController.hasClients) {
         _filterController.jumpTo(
@@ -130,19 +158,17 @@ class _ReminderPageState extends State<ReminderPage> {
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
     _filterController.dispose();
     super.dispose();
   }
 
   List<ReminderItem> get _visibleReminders {
     final list = _selectedFilter == 'All'
-        ? _reminders
+        ? _reminders.toList()
         : _reminders.where((item) => item.category == _selectedFilter).toList();
-    return list..sort((a, b) {
-      final aTime = a.hour * 60 + a.minute;
-      final bTime = b.hour * 60 + b.minute;
-      return aTime.compareTo(bTime);
-    });
+    list.sort((a, b) => _nextOccurrence(a).compareTo(_nextOccurrence(b)));
+    return list;
   }
 
   DateTime _nextOccurrence(ReminderItem item) {
@@ -176,11 +202,26 @@ class _ReminderPageState extends State<ReminderPage> {
     return 'in ${minutes}m';
   }
 
+  List<ReminderItem> get _orderedUpcomingReminders {
+    final enabled = _reminders
+        .where((item) => item.enabled && !item.done)
+        .toList();
+    enabled.sort((a, b) {
+      final aNext = _nextOccurrence(a);
+      final bNext = _nextOccurrence(b);
+      return aNext.compareTo(bNext);
+    });
+    return enabled;
+  }
+
   ReminderItem? get _nextReminder {
-    final enabled = _reminders.where((item) => item.enabled).toList();
-    if (enabled.isEmpty) return null;
-    enabled.sort((a, b) => _nextOccurrence(a).compareTo(_nextOccurrence(b)));
-    return enabled.first;
+    final upcoming = _orderedUpcomingReminders;
+    return upcoming.isEmpty ? null : upcoming.first;
+  }
+
+  ReminderItem? get _thenReminder {
+    final upcoming = _orderedUpcomingReminders;
+    return upcoming.length < 2 ? null : upcoming[1];
   }
 
   String _formatTime(int hour, int minute) =>
@@ -398,12 +439,53 @@ class _ReminderPageState extends State<ReminderPage> {
     );
   }
 
+  Widget _buildDashedDivider() {
+    return Row(
+      children: List.generate(
+        32,
+        (index) => Expanded(
+          child: Container(
+            height: 1.2,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            color: index.isEven
+                ? const Color(0xFFB9A995).withOpacity(0.75)
+                : Colors.transparent,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildNextCard() {
     final next = _nextReminder;
-    final now = DateTime.now();
+    final then = _thenReminder;
     final completed = _reminders.where((item) => item.done).length;
     final total = _reminders.length;
     final progress = total == 0 ? 0.0 : completed / total;
+    final nextTime = next == null
+        ? '--:--'
+        : _formatTime(next.hour, next.minute);
+    final nextCountdown = next == null
+        ? '--'
+        : _timeUntil(_nextOccurrence(next));
+    final nextIcon = next == null
+        ? Icons.notifications_none_rounded
+        : (_categoryIcons[next.category] ?? Icons.notifications_active_rounded);
+    final nextIconColor = next == null
+        ? diaryGreen
+        : (_categoryColors[next.category] ?? diaryGreen);
+    final thenTime = then == null
+        ? '--:--'
+        : _formatTime(then.hour, then.minute);
+    final thenCountdown = then == null
+        ? '--'
+        : _timeUntil(_nextOccurrence(then));
+    final thenIcon = then == null
+        ? Icons.notifications_none_rounded
+        : (_categoryIcons[then.category] ?? Icons.notifications_active_rounded);
+    final thenIconColor = then == null
+        ? diaryGreen
+        : (_categoryColors[then.category] ?? diaryGreen);
 
     return Container(
       width: double.infinity,
@@ -460,56 +542,131 @@ class _ReminderPageState extends State<ReminderPage> {
               ],
             ),
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: nextIconColor.withOpacity(0.16),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(nextIcon, color: nextIconColor, size: 19),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  next?.name ?? 'No upcoming reminder',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: diaryDarkGreen,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.78),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFFE7BDA2)),
+                ),
+                child: Text(
+                  nextCountdown,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: Color(0xFFB85D42),
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
           Text(
-            next?.name ?? 'No upcoming reminders',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+            nextTime,
             style: const TextStyle(
-              fontSize: 17,
-              height: 1.2,
+              fontSize: 36,
+              height: 1,
+              letterSpacing: -1.2,
               color: diaryDarkGreen,
               fontWeight: FontWeight.w900,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 13),
+          _buildDashedDivider(),
+          const SizedBox(height: 11),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                next == null ? '--:--' : _formatTime(next.hour, next.minute),
-                style: const TextStyle(
-                  fontSize: 34,
-                  height: 1,
-                  letterSpacing: -1.2,
-                  color: diaryDarkGreen,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(width: 10),
-              if (next != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF9F1),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFE9B98E)),
-                    ),
-                    child: Text(
-                      _timeUntil(_nextOccurrence(next)),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFFB85D42),
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
+              const Expanded(
+                flex: 2,
+                child: Text(
+                  'Then',
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: diaryDarkGreen,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Center(
+                  child: Container(
+                    width: 29,
+                    height: 29,
+                    decoration: BoxDecoration(
+                      color: thenIconColor.withOpacity(0.16),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(thenIcon, color: thenIconColor, size: 16),
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 5,
+                child: Text(
+                  then?.name ?? 'No next alarm',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: diaryDarkGreen,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  thenTime,
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: diaryDarkGreen,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  thenCountdown,
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 9,
+                    color: Color(0xFFB85D42),
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 15),
@@ -574,14 +731,27 @@ class _ReminderPageState extends State<ReminderPage> {
   Widget _buildReminderTile(ReminderItem item) {
     final icon =
         _categoryIcons[item.category] ?? Icons.notifications_active_rounded;
-    final iconColor = _categoryColors[item.category] ?? diaryGreen;
+    final isCompleted = item.done;
+    final iconColor = isCompleted
+        ? const Color(0xFF929A94)
+        : (_categoryColors[item.category] ?? diaryGreen);
+    final primaryTextColor = isCompleted
+        ? const Color(0xFF858D87)
+        : diaryDarkGreen;
+    final secondaryTextColor = isCompleted
+        ? const Color(0xFFA0A7A1)
+        : Colors.black54;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isCompleted ? const Color(0xFFF0F2F0) : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: diaryLine.withOpacity(0.85)),
+        border: Border.all(
+          color: isCompleted
+              ? const Color(0xFFDDE1DD)
+              : diaryLine.withOpacity(0.85),
+        ),
       ),
       child: Row(
         children: [
@@ -589,9 +759,15 @@ class _ReminderPageState extends State<ReminderPage> {
             width: 43,
             height: 43,
             decoration: BoxDecoration(
-              color: iconColor.withOpacity(0.14),
+              color: isCompleted
+                  ? const Color(0xFFE3E7E3)
+                  : iconColor.withOpacity(0.14),
               borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: iconColor.withOpacity(0.18)),
+              border: Border.all(
+                color: isCompleted
+                    ? const Color(0xFFD9DFD9)
+                    : iconColor.withOpacity(0.18),
+              ),
             ),
             child: Icon(icon, color: iconColor, size: 21),
           ),
@@ -609,9 +785,9 @@ class _ReminderPageState extends State<ReminderPage> {
                       item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: diaryDarkGreen,
+                        color: primaryTextColor,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -620,9 +796,21 @@ class _ReminderPageState extends State<ReminderPage> {
                       '${_formatTime(item.hour, item.minute)}  •  ${item.repeatDays.length == 7 ? 'Everyday' : _repeatSummary(item.repeatDays)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: Colors.black54,
+                      style: TextStyle(fontSize: 10, color: secondaryTextColor),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      item.done
+                          ? 'Completed today'
+                          : _timeUntil(_nextOccurrence(item)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 9,
+                        color: item.done
+                            ? const Color(0xFF929A94)
+                            : const Color(0xFFB85D42),
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ],
@@ -636,19 +824,77 @@ class _ReminderPageState extends State<ReminderPage> {
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
             padding: EdgeInsets.zero,
-            icon: const Icon(
+            icon: Icon(
               Icons.delete_outline_rounded,
-              color: diaryTerracotta,
+              color: isCompleted ? const Color(0xFFA5ACA6) : diaryTerracotta,
               size: 20,
             ),
           ),
           Switch.adaptive(
             value: item.enabled,
-            activeColor: diaryGreen,
+            activeColor: isCompleted ? const Color(0xFFAAB2AB) : diaryGreen,
             onChanged: (value) => setState(() => item.enabled = value),
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeading(String title, int count, Color color) {
+    return Row(
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 7),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 13,
+            color: diaryDarkGreen,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(width: 7),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.13),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            '$count',
+            style: TextStyle(
+              fontSize: 9,
+              color: color,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptySection(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 14),
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.7),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: diaryLine.withOpacity(0.8)),
+      ),
+      child: Text(
+        message,
+        style: const TextStyle(
+          fontSize: 10,
+          color: Colors.black54,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -666,6 +912,14 @@ class _ReminderPageState extends State<ReminderPage> {
   Widget build(BuildContext context) {
     final today = DateTime.now();
     final reminders = _visibleReminders;
+    final upcomingReminders = reminders.where((item) => !item.done).toList()
+      ..sort((a, b) => _nextOccurrence(a).compareTo(_nextOccurrence(b)));
+    final completedReminders = reminders.where((item) => item.done).toList()
+      ..sort((a, b) {
+        final aTime = a.hour * 60 + a.minute;
+        final bTime = b.hour * 60 + b.minute;
+        return aTime.compareTo(bTime);
+      });
 
     return Scaffold(
       backgroundColor: diaryCream,
@@ -760,8 +1014,29 @@ class _ReminderPageState extends State<ReminderPage> {
                                 ],
                               ),
                             )
-                          else
-                            ...reminders.map(_buildReminderTile),
+                          else ...[
+                            _buildSectionHeading(
+                              'Upcoming',
+                              upcomingReminders.length,
+                              const Color(0xFFE58A36),
+                            ),
+                            const SizedBox(height: 9),
+                            if (upcomingReminders.isEmpty)
+                              _buildEmptySection('No upcoming reminders')
+                            else
+                              ...upcomingReminders.map(_buildReminderTile),
+                            const SizedBox(height: 9),
+                            _buildSectionHeading(
+                              'Completed',
+                              completedReminders.length,
+                              const Color(0xFF929A94),
+                            ),
+                            const SizedBox(height: 9),
+                            if (completedReminders.isEmpty)
+                              _buildEmptySection('No completed reminders yet')
+                            else
+                              ...completedReminders.map(_buildReminderTile),
+                          ],
                           const SizedBox(height: 5),
                           SizedBox(
                             width: double.infinity,
