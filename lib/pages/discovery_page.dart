@@ -67,7 +67,6 @@ class _DiscoveryPageState extends State<DiscoveryPage>
   String _query = '';
   String _postCategory = 'All';
   String _enthusiastInterest = 'All';
-  String _postSort = 'Popular';
   String _filterSort = 'Most popular';
   final Set<String> _filterInterests = {};
   final Set<String> _following = {};
@@ -83,6 +82,7 @@ class _DiscoveryPageState extends State<DiscoveryPage>
     'Recipes',
     'Tips',
     'Workout meals',
+    'Fitness enthusiast',
   ];
 
   static const List<String> _enthusiastCategories = [
@@ -236,6 +236,17 @@ class _DiscoveryPageState extends State<DiscoveryPage>
       keywords: ['protein', 'snack', 'gym', 'workout'],
     ),
     DiscoveryPost(
+      title: 'Post-workout protein plate',
+      author: 'Budi Santoso',
+      category: 'Fitness enthusiast',
+      calories: '390 kcal',
+      likes: '1.6k',
+      comments: '93',
+      icon: Icons.sports_gymnastics_rounded,
+      color: Color(0xFFE5E0F1),
+      keywords: ['fitness', 'enthusiast', 'workout', 'protein', 'budi'],
+    ),
+    DiscoveryPost(
       title: 'Menu rendah gula',
       author: 'Dinda Ayu',
       category: 'Recipes',
@@ -268,9 +279,35 @@ class _DiscoveryPageState extends State<DiscoveryPage>
       .take(4)
       .toList();
 
+  List<String> get _sortOptionsForTab {
+    if (_tabController.index == 1) {
+      return ['Most liked', 'Most commented', 'Latest'];
+    }
+    if (_tabController.index == 2) {
+      return ['Most followers', 'Most posts', 'Most mutual'];
+    }
+    return ['Popular users', 'Most followers', 'Most posts'];
+  }
+
+  int _compactCount(String value) {
+    final text = value.toLowerCase().trim();
+    if (text.endsWith('k')) {
+      return ((double.tryParse(text.substring(0, text.length - 1)) ?? 0) * 1000)
+          .round();
+    }
+    return int.tryParse(text) ?? 0;
+  }
+
+  DiscoveryUser? _userForPost(DiscoveryPost post) {
+    for (final user in _users) {
+      if (user.name == post.author) return user;
+    }
+    return null;
+  }
+
   List<DiscoveryUser> get _filteredUsers {
     final q = _query.toLowerCase().trim().replaceAll('@', '');
-    return _users.where((user) {
+    final result = _users.where((user) {
       final matches =
           q.isEmpty ||
           user.name.toLowerCase().contains(q) ||
@@ -284,12 +321,14 @@ class _DiscoveryPageState extends State<DiscoveryPage>
       final followingMatch =
           !_hideFollowing || !_following.contains(user.username);
       return matches && interestMatch && verifiedMatch && followingMatch;
-    }).toList()..sort((a, b) {
-      if (_filterSort == 'Most followers') {
-        return b.followers.compareTo(a.followers);
-      }
-      return a.name.compareTo(b.name);
-    });
+    }).toList();
+
+    if (_filterSort == 'Most followers' || _filterSort == 'Popular users') {
+      result.sort((a, b) => b.followers.compareTo(a.followers));
+    } else if (_filterSort == 'Most posts') {
+      result.sort((a, b) => b.posts.compareTo(a.posts));
+    }
+    return result;
   }
 
   List<DiscoveryPost> get _filteredPosts {
@@ -306,18 +345,40 @@ class _DiscoveryPageState extends State<DiscoveryPage>
       final calories = int.tryParse(post.calories.split(' ').first) ?? 0;
       final calorieMatch =
           calories >= _calorieRange.start && calories <= _calorieRange.end;
-      return matchesQuery && categoryMatch && calorieMatch;
+      final author = _userForPost(post);
+      final interestMatch =
+          _filterInterests.isEmpty ||
+          (author != null && _filterInterests.any(author.interests.contains));
+      final verifiedMatch = !_verifiedOnly || (author?.verified ?? false);
+      final followingMatch =
+          !_hideFollowing ||
+          !(author != null && _following.contains(author.username));
+      return matchesQuery &&
+          categoryMatch &&
+          calorieMatch &&
+          interestMatch &&
+          verifiedMatch &&
+          followingMatch;
     }).toList();
 
-    if (_postSort == 'Latest' || _filterSort == 'Latest') {
-      return result.reversed.toList();
+    if (_filterSort == 'Most liked') {
+      result.sort(
+        (a, b) => _compactCount(b.likes).compareTo(_compactCount(a.likes)),
+      );
+    } else if (_filterSort == 'Most commented') {
+      result.sort(
+        (a, b) =>
+            _compactCount(b.comments).compareTo(_compactCount(a.comments)),
+      );
+    } else if (_filterSort == 'Latest') {
+      result.sort((a, b) => _posts.indexOf(b).compareTo(_posts.indexOf(a)));
     }
     return result;
   }
 
   List<DiscoveryUser> get _filteredEnthusiasts {
     final q = _query.toLowerCase().trim();
-    return _users.where((user) {
+    final result = _users.where((user) {
       final matchesQuery =
           q.isEmpty ||
           user.name.toLowerCase().contains(q) ||
@@ -338,18 +399,26 @@ class _DiscoveryPageState extends State<DiscoveryPage>
           filterMatch &&
           verifiedMatch &&
           followingMatch;
-    }).toList()..sort((a, b) => b.followers.compareTo(a.followers));
+    }).toList();
+
+    if (_filterSort == 'Most posts') {
+      result.sort((a, b) => b.posts.compareTo(a.posts));
+    } else if (_filterSort == 'Most mutual') {
+      result.sort((a, b) => b.mutual.compareTo(a.mutual));
+    } else {
+      result.sort((a, b) => b.followers.compareTo(a.followers));
+    }
+    return result;
   }
 
   int get _activeFilterCount {
     int count = _filterInterests.length;
     if (_verifiedOnly) count++;
     if (_hideFollowing) count++;
-    if (_filterSort != 'Most popular') count++;
+    if (_filterSort != _sortOptionsForTab.first) count++;
     if (_tabController.index == 1 &&
-        (_calorieRange.start > 0 || _calorieRange.end < 1000)) {
+        (_calorieRange.start > 0 || _calorieRange.end < 1000))
       count++;
-    }
     return count;
   }
 
@@ -388,7 +457,10 @@ class _DiscoveryPageState extends State<DiscoveryPage>
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) {
-        String sort = _filterSort;
+        final sortOptions = _sortOptionsForTab;
+        String sort = sortOptions.contains(_filterSort)
+            ? _filterSort
+            : sortOptions.first;
         Set<String> interests = Set<String>.from(_filterInterests);
         bool verified = _verifiedOnly;
         bool hideFollowing = _hideFollowing;
@@ -397,11 +469,12 @@ class _DiscoveryPageState extends State<DiscoveryPage>
         return StatefulBuilder(
           builder: (context, setSheetState) {
             final postsTab = _tabController.index == 1;
+            final sortOptions = _sortOptionsForTab;
             final active =
                 interests.length +
                 (verified ? 1 : 0) +
                 (hideFollowing ? 1 : 0) +
-                (sort != 'Most popular' ? 1 : 0) +
+                (sort != sortOptions.first ? 1 : 0) +
                 (postsTab && (calories.start > 0 || calories.end < 1000)
                     ? 1
                     : 0);
@@ -485,17 +558,15 @@ class _DiscoveryPageState extends State<DiscoveryPage>
                             Wrap(
                               spacing: 7,
                               runSpacing: 2,
-                              children:
-                                  ['Most popular', 'Latest', 'Most followers']
-                                      .map(
-                                        (item) => choiceChip(
-                                          item,
-                                          sort == item,
-                                          () =>
-                                              setSheetState(() => sort = item),
-                                        ),
-                                      )
-                                      .toList(),
+                              children: sortOptions
+                                  .map(
+                                    (item) => choiceChip(
+                                      item,
+                                      sort == item,
+                                      () => setSheetState(() => sort = item),
+                                    ),
+                                  )
+                                  .toList(),
                             ),
                             const SizedBox(height: 15),
                             _sheetLabel('Nutrition interest'),
@@ -586,7 +657,7 @@ class _DiscoveryPageState extends State<DiscoveryPage>
                           child: OutlinedButton(
                             onPressed: () {
                               setSheetState(() {
-                                sort = 'Most popular';
+                                sort = sortOptions.first;
                                 interests.clear();
                                 verified = false;
                                 hideFollowing = false;
@@ -913,6 +984,36 @@ class _DiscoveryPageState extends State<DiscoveryPage>
               fontSize: 11,
               fontWeight: FontWeight.w500,
             ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Icon(Icons.favorite_rounded, color: diaryTerracotta, size: 15),
+              const SizedBox(width: 5),
+              Text(
+                '2.3k likes',
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.88),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Icon(
+                Icons.mode_comment_rounded,
+                color: Colors.white.withOpacity(0.78),
+                size: 14,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '186 comments',
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.88),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1285,56 +1386,8 @@ class _DiscoveryPageState extends State<DiscoveryPage>
                 .toList(),
           ),
         ),
-        const SizedBox(height: 11),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '${posts.length == 0 ? 48 : posts.length} posts',
-                style: const TextStyle(
-                  color: diaryDarkGreen,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECE8DE),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: ['Popular', 'Latest'].map((sort) {
-                  final selected = _postSort == sort;
-                  return GestureDetector(
-                    onTap: () => setState(() => _postSort = sort),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selected ? Colors.white : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        sort,
-                        style: TextStyle(
-                          color: selected
-                              ? diaryGreen
-                              : const Color(0xFF898E82),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-          ],
-        ),
+        const SizedBox(height: 9),
+        _buildResultHeader('${posts.length} posts'),
         const SizedBox(height: 8),
         if (posts.isEmpty) ...[
           _emptySearch('No posts found', 'Try a different topic or category.'),
@@ -1512,9 +1565,11 @@ class _DiscoveryPageState extends State<DiscoveryPage>
                 .toList(),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 9),
+        _buildResultHeader('${users.length} enthusiasts'),
+        const SizedBox(height: 2),
         const Text(
-          'Active this week • sorted by followers',
+          'Active this week • sorted by selected filter',
           style: TextStyle(
             color: Color(0xFF858B7D),
             fontSize: 10,
